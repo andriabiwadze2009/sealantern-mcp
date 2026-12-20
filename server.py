@@ -2,28 +2,39 @@
 import os
 import json
 import urllib.request
-from mcp.server.fastmcp import FastMCP
+from fastmcp import FastMCP
+from fastmcp.server.auth import StaticTokenVerifier
 
-mcp = FastMCP("SeaLanternSMP")
-
-PANEL_URL = "https://tickhosting.com"
+PORT = int(os.environ.get("PORT", "10000"))
 API_KEY = os.environ["PTERODACTYL_API_KEY"]
+MCP_TOKEN = os.environ["MCP_ACCESS_TOKEN"]
+
+auth = StaticTokenVerifier(
+    tokens={
+        MCP_TOKEN: {
+            "client_id": "sealantern-client",
+            "scopes": ["server:control"],
+        }
+    }
+)
+
+mcp = FastMCP("SeaLanternSMP", auth=auth)
+
 SERVER_ID = "5f81ca7b"
+PANEL_URL = "https://tickhosting.com"
 
 def api_request(path, method="GET", data=None):
-    url = f"{PANEL_URL}/api/client{path}"
-    body = json.dumps(data).encode() if data else None
     request = urllib.request.Request(
-        url,
-        data=body,
+        f"{PANEL_URL}/api/client{path}",
+        data=json.dumps(data).encode() if data else None,
         method=method,
         headers={
             "Authorization": f"Bearer {API_KEY}",
             "Content-Type": "application/json",
-            "Accept": "Application/vnd.pterodactyl.v1+json"
-        }
+            "Accept": "Application/vnd.pterodactyl.v1+json",
+        },
     )
-    with urllib.request.urlopen(request) as response:
+    with urllib.request.urlopen(request, timeout=20) as response:
         return response.read().decode()
 
 @mcp.tool()
@@ -35,11 +46,11 @@ def server_status() -> str:
 def server_power(action: str) -> str:
     """Start, stop, or restart the Minecraft server."""
     if action not in ("start", "stop", "restart"):
-        return "Use start, stop, or restart."
+        return "Invalid action."
     return api_request(
         f"/servers/{SERVER_ID}/power",
         "POST",
-        {"signal": action}
+        {"signal": action},
     )
 
 @mcp.tool()
@@ -48,8 +59,8 @@ def console_command(command: str) -> str:
     return api_request(
         f"/servers/{SERVER_ID}/command",
         "POST",
-        {"command": command}
+        {"command": command},
     )
 
 if __name__ == "__main__":
-    mcp.run(transport="streamable-http")
+    mcp.run(transport="http", host="0.0.0.0", port=PORT)
